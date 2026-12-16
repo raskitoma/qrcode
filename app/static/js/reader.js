@@ -1,0 +1,814 @@
+(() => {
+    const i18n = window.I18N;
+    if (!i18n) return;
+
+    i18n.register({
+        en: {
+            reader_title: 'QR / barcode reader',
+            reader_subtitle: 'Point the camera at a code or upload an image.',
+            reader_camera_label: 'Camera',
+            reader_cam_rear: 'Rear camera',
+            reader_cam_front: 'Front camera',
+            reader_torch: 'Flashlight',
+            reader_or: 'or',
+            reader_upload: 'Upload image with code…',
+            reader_detected: 'Code detected',
+            reader_value_label: 'Scanned value',
+            reader_copy: 'Copy',
+            reader_copied: 'Copied',
+            reader_copy_failed: 'Copy failed',
+            reader_open: 'Open',
+            reader_again: 'Scan another',
+            reader_recent: 'Recent',
+            reader_empty_title: 'No code scanned yet',
+            reader_empty_desc: 'Point the camera at a QR or barcode, or upload an image.',
+            reader_status_idle: 'Camera off',
+            reader_status_loading: 'Starting camera…',
+            reader_status_scanning: 'Looking for code…',
+            reader_status_detected: 'Code detected',
+            reader_status_unavailable: 'Camera unavailable',
+            reader_status_decoding: 'Reading image…',
+            reader_err_denied: 'Camera permission was denied. Allow access in your browser or upload an image below.',
+            reader_err_not_found: 'No camera was found on this device. You can still upload an image below.',
+            reader_err_unsupported: 'Camera access is not supported here. You can still upload an image below.',
+            reader_err_camera: 'Could not start the camera. You can still upload an image below.',
+            reader_err_not_code: 'No QR or barcode was found in that image.',
+            reader_err_image: 'Could not read that file as an image.',
+            reader_err_engine: 'Could not load the barcode reader engine.',
+            reader_today: 'Today',
+            reader_yesterday: 'Yesterday',
+            reader_src_environment: 'rear camera',
+            reader_src_user: 'front camera',
+            reader_src_upload: 'uploaded image'
+        },
+        es: {
+            reader_title: 'Lector de QR / barcode',
+            reader_subtitle: 'Apunta la cámara a un código o sube una imagen.',
+            reader_camera_label: 'Cámara',
+            reader_cam_rear: 'Cámara trasera',
+            reader_cam_front: 'Cámara frontal',
+            reader_torch: 'Linterna',
+            reader_or: 'o',
+            reader_upload: 'Subir imagen con código…',
+            reader_detected: 'Código detectado',
+            reader_value_label: 'Valor escaneado',
+            reader_copy: 'Copiar',
+            reader_copied: 'Copiado',
+            reader_copy_failed: 'No se pudo copiar',
+            reader_open: 'Abrir',
+            reader_again: 'Escanear otro',
+            reader_recent: 'Recientes',
+            reader_empty_title: 'Aún no hay código escaneado',
+            reader_empty_desc: 'Apunta la cámara a un QR o código de barras, o sube una imagen.',
+            reader_status_idle: 'Cámara apagada',
+            reader_status_loading: 'Iniciando cámara…',
+            reader_status_scanning: 'Buscando código…',
+            reader_status_detected: 'Código detectado',
+            reader_status_unavailable: 'Cámara no disponible',
+            reader_status_decoding: 'Leyendo imagen…',
+            reader_err_denied: 'Se denegó el permiso de cámara. Permite el acceso en tu navegador o sube una imagen abajo.',
+            reader_err_not_found: 'No se encontró ninguna cámara en este dispositivo. Aún puedes subir una imagen abajo.',
+            reader_err_unsupported: 'El acceso a la cámara no es compatible aquí. Aún puedes subir una imagen abajo.',
+            reader_err_camera: 'No se pudo iniciar la cámara. Aún puedes subir una imagen abajo.',
+            reader_err_not_code: 'No se encontró ningún QR ni código de barras en esa imagen.',
+            reader_err_image: 'No se pudo leer ese archivo como imagen.',
+            reader_err_engine: 'No se pudo cargar el motor de lectura.',
+            reader_today: 'Hoy',
+            reader_yesterday: 'Ayer',
+            reader_src_environment: 'cámara trasera',
+            reader_src_user: 'cámara frontal',
+            reader_src_upload: 'imagen subida'
+        }
+    });
+
+    const HISTORY_KEY = 'scanHistory';
+    const HISTORY_LIMIT = 10;
+    const SCAN_INTERVAL_MS = 250;
+    const MAX_SCAN_DIMENSION = 1280;
+    const VENDOR_BASE = '/vendor/zxing-wasm/';
+
+    const FORMAT_LABELS = {
+        QRCode: 'QR Code',
+        MicroQRCode: 'Micro QR',
+        RMQRCode: 'rMQR',
+        Code128: 'Code 128',
+        Code39: 'Code 39',
+        Code93: 'Code 93',
+        DataMatrix: 'Data Matrix',
+        DataBar: 'GS1 DataBar',
+        DataBarExpanded: 'GS1 DataBar',
+        DataBarLimited: 'GS1 DataBar',
+        MaxiCode: 'MaxiCode',
+        PDF417: 'PDF417',
+        Aztec: 'Aztec',
+        Codabar: 'Codabar',
+        'EAN-13': 'EAN-13',
+        'EAN-8': 'EAN-8',
+        'UPC-A': 'UPC-A',
+        'UPC-E': 'UPC-E',
+        ITF: 'ITF'
+    };
+
+    const panel = document.getElementById('panel-lector');
+    if (!panel) return;
+
+    const viewfinder = document.getElementById('reader-viewfinder');
+    const video = document.getElementById('reader-video');
+    const statusText = document.getElementById('reader-status-text');
+    const cameraSelect = document.getElementById('reader-camera');
+    const torchBtn = document.getElementById('reader-torch');
+    const messageEl = document.getElementById('reader-message');
+    const dropZone = document.getElementById('reader-drop-zone');
+    const fileInput = document.getElementById('reader-file');
+    const emptyEl = document.getElementById('reader-empty');
+    const resultEl = document.getElementById('reader-result');
+    const formatEl = document.getElementById('reader-format');
+    const valueEl = document.getElementById('reader-value');
+    const metaEl = document.getElementById('reader-meta');
+    const copyBtn = document.getElementById('reader-copy');
+    const copyLabel = document.getElementById('reader-copy-label');
+    const copyStatus = document.getElementById('reader-copy-status');
+    const openLink = document.getElementById('reader-open');
+    const againBtn = document.getElementById('reader-again');
+    const historyWrap = document.getElementById('reader-history');
+    const historyList = document.getElementById('reader-history-list');
+
+    const scanCanvas = document.createElement('canvas');
+    const scanCtx = scanCanvas.getContext('2d', { willReadFrequently: true });
+
+    let zxingPromise = null;
+    let isModeActive = false;
+    let isPaused = false;
+    let stream = null;
+    let videoTrack = null;
+    let torchOn = false;
+    let scanTimer = null;
+    let isDecodingFrame = false;
+    let cameraSession = 0;
+
+    let statusKey = 'reader_status_idle';
+    let statusState = 'idle';
+    let messageKey = null;
+    let messageKind = 'error';
+
+    let history = loadHistory();
+    let activeEntry = null;
+
+    let copyTimer = null;
+    let copyState = null;
+    let lastLiveMessage = '';
+
+    function loadZXing() {
+        if (zxingPromise) return zxingPromise;
+        zxingPromise = new Promise((resolve, reject) => {
+            function initModule() {
+                const api = window.ZXingWASM;
+                if (!api || typeof api.readBarcodes !== 'function') {
+                    reject(new Error('ZXingWASM API unavailable'));
+                    return;
+                }
+                if (typeof api.prepareZXingModule === 'function') {
+                    api.prepareZXingModule({
+                        overrides: {
+                            locateFile(path, prefix) {
+                                if (path.endsWith('.wasm')) {
+                                    return VENDOR_BASE + path;
+                                }
+                                return prefix + path;
+                            }
+                        },
+                        fireImmediately: true
+                    }).then(() => resolve(api), reject);
+                } else {
+                    resolve(api);
+                }
+            }
+
+            if (window.ZXingWASM) {
+                initModule();
+                return;
+            }
+
+            const script = document.createElement('script');
+            script.src = VENDOR_BASE + 'index.js';
+            script.async = true;
+            script.onload = initModule;
+            script.onerror = () => reject(new Error('Failed to load zxing-wasm script'));
+            document.head.append(script);
+        }).catch(err => {
+            zxingPromise = null;
+            throw err;
+        });
+        return zxingPromise;
+    }
+
+    function formatLabel(raw) {
+        if (!raw) return 'Code';
+        return FORMAT_LABELS[raw] || raw;
+    }
+
+    function toSafeHttpUrl(text) {
+        if (!text || typeof text !== 'string') return null;
+        const trimmed = text.trim();
+        if (!trimmed) return null;
+        try {
+            const parsed = new URL(trimmed);
+            if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+                return parsed.href;
+            }
+        } catch {
+            // Not a valid absolute URL.
+        }
+        return null;
+    }
+
+    function loadHistory() {
+        try {
+            const raw = localStorage.getItem(HISTORY_KEY);
+            if (!raw) return [];
+            const parsed = JSON.parse(raw);
+            if (!Array.isArray(parsed)) return [];
+            return parsed
+                .filter(item => item && typeof item.value === 'string' && typeof item.format === 'string')
+                .slice(0, HISTORY_LIMIT);
+        } catch {
+            return [];
+        }
+    }
+
+    function saveHistory() {
+        try {
+            localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(0, HISTORY_LIMIT)));
+        } catch {
+            // Ignore storage quota or private-mode errors.
+        }
+    }
+
+    function setStatus(key, state) {
+        statusKey = key;
+        statusState = state;
+        viewfinder.dataset.state = state;
+        viewfinder.classList.toggle('is-scanning', state === 'scanning');
+        statusText.textContent = i18n.t(key);
+    }
+
+    function setMessage(key, kind = 'error') {
+        messageKey = key;
+        messageKind = kind;
+        if (!key) {
+            messageEl.hidden = true;
+            messageEl.textContent = '';
+            messageEl.classList.remove('hint-error', 'hint-ok');
+            return;
+        }
+        messageEl.hidden = false;
+        messageEl.classList.toggle('hint-error', kind === 'error');
+        messageEl.classList.toggle('hint-ok', kind === 'ok');
+        messageEl.textContent = i18n.t(key);
+    }
+
+    function formatTimeOnly(ts) {
+        const d = new Date(ts);
+        const locale = i18n.lang === 'es' ? 'es' : 'en';
+        try {
+            return d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: false });
+        } catch {
+            return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+        }
+    }
+
+    function formatMeta(entry) {
+        const d = new Date(entry.timestamp);
+        const now = new Date();
+        const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+        const startYesterday = startToday - 86400000;
+        const entryDay = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+
+        const timeStr = formatTimeOnly(entry.timestamp);
+        let dayPart;
+        if (entryDay === startToday) {
+            dayPart = `${i18n.t('reader_today')}, ${timeStr}`;
+        } else if (entryDay === startYesterday) {
+            dayPart = `${i18n.t('reader_yesterday')}, ${timeStr}`;
+        } else {
+            const locale = i18n.lang === 'es' ? 'es' : 'en';
+            const dateStr = d.toLocaleDateString(locale, { month: 'short', day: 'numeric' });
+            dayPart = `${dateStr}, ${timeStr}`;
+        }
+
+        const sourceKey = entry.source === 'user'
+            ? 'reader_src_user'
+            : entry.source === 'environment'
+                ? 'reader_src_environment'
+                : 'reader_src_upload';
+
+        return `${dayPart} · ${i18n.t(sourceKey)}`;
+    }
+
+    function renderResult() {
+        if (!activeEntry) {
+            emptyEl.hidden = false;
+            resultEl.hidden = true;
+            return;
+        }
+        emptyEl.hidden = true;
+        resultEl.hidden = false;
+
+        formatEl.textContent = formatLabel(activeEntry.format);
+        valueEl.textContent = activeEntry.value;
+        metaEl.textContent = formatMeta(activeEntry);
+
+        const safeUrl = toSafeHttpUrl(activeEntry.value);
+        if (safeUrl) {
+            openLink.href = safeUrl;
+            openLink.hidden = false;
+        } else {
+            openLink.hidden = true;
+            openLink.removeAttribute('href');
+        }
+    }
+
+    function renderHistory() {
+        historyList.replaceChildren();
+        if (!history.length) {
+            historyWrap.hidden = true;
+            return;
+        }
+        historyWrap.hidden = false;
+
+        for (const entry of history) {
+            const item = document.createElement('button');
+            item.type = 'button';
+            item.className = 'hist-item';
+            item.setAttribute('role', 'listitem');
+            if (activeEntry && activeEntry.id === entry.id) {
+                item.classList.add('is-selected');
+            }
+
+            const fmtSpan = document.createElement('span');
+            fmtSpan.className = 'hist-fmt';
+            fmtSpan.textContent = formatLabel(entry.format);
+
+            const valSpan = document.createElement('span');
+            valSpan.className = 'hist-val';
+            valSpan.textContent = entry.value;
+
+            const timeSpan = document.createElement('span');
+            timeSpan.className = 'hist-time';
+            timeSpan.textContent = formatTimeOnly(entry.timestamp);
+
+            item.append(fmtSpan, valSpan, timeSpan);
+            item.addEventListener('click', () => {
+                activeEntry = entry;
+                renderResult();
+                renderHistory();
+            });
+            historyList.append(item);
+        }
+    }
+
+    function recordDetection(value, format, source) {
+        const now = Date.now();
+        const entry = {
+            id: `${now}-${Math.random().toString(36).slice(2, 7)}`,
+            value,
+            format: format || 'Code',
+            timestamp: now,
+            source
+        };
+
+        if (history.length && history[0].value === entry.value && history[0].format === entry.format) {
+            history[0] = entry;
+        } else {
+            history = [entry, ...history].slice(0, HISTORY_LIMIT);
+        }
+        saveHistory();
+        activeEntry = entry;
+        renderResult();
+        renderHistory();
+    }
+
+    function resetTorchUI() {
+        torchOn = false;
+        torchBtn.hidden = true;
+        torchBtn.setAttribute('aria-pressed', 'false');
+    }
+
+    function stopCamera() {
+        cameraSession += 1;
+        clearTimeout(scanTimer);
+        scanTimer = null;
+        isDecodingFrame = false;
+
+        if (stream) {
+            for (const track of stream.getTracks()) {
+                try {
+                    track.stop();
+                } catch {
+                    // Ignore stop errors.
+                }
+            }
+            stream = null;
+        }
+        videoTrack = null;
+        video.pause();
+        video.srcObject = null;
+        viewfinder.classList.remove('is-active');
+        resetTorchUI();
+        setStatus('reader_status_idle', 'idle');
+    }
+
+    async function requestCameraStream(facingMode) {
+        try {
+            return await navigator.mediaDevices.getUserMedia({
+                video: { facingMode: { ideal: facingMode } },
+                audio: false
+            });
+        } catch (err) {
+            if (err && (err.name === 'OverconstrainedError' || err.name === 'ConstraintNotSatisfiedError')) {
+                return navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+            }
+            throw err;
+        }
+    }
+
+    async function startCamera() {
+        if (!isModeActive || document.hidden) return;
+        stopCamera();
+        const session = cameraSession;
+        isPaused = false;
+        setMessage(null);
+
+        if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+            setStatus('reader_status_unavailable', 'error');
+            setMessage('reader_err_unsupported', 'error');
+            return;
+        }
+
+        setStatus('reader_status_loading', 'loading');
+
+        let mediaStream;
+        try {
+            mediaStream = await requestCameraStream(cameraSelect.value);
+        } catch (err) {
+            if (session !== cameraSession) return;
+            setStatus('reader_status_unavailable', 'error');
+            if (err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError' || err.name === 'SecurityError')) {
+                setMessage('reader_err_denied', 'error');
+            } else if (err && (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError')) {
+                setMessage('reader_err_not_found', 'error');
+            } else {
+                setMessage('reader_err_camera', 'error');
+            }
+            return;
+        }
+
+        if (session !== cameraSession || !isModeActive || document.hidden) {
+            for (const track of mediaStream.getTracks()) track.stop();
+            return;
+        }
+
+        stream = mediaStream;
+        videoTrack = stream.getVideoTracks()[0] || null;
+        video.srcObject = stream;
+
+        try {
+            await video.play();
+        } catch {
+            // Autoplay might still succeed once metadata loads.
+        }
+
+        if (session !== cameraSession) return;
+
+        viewfinder.classList.add('is-active');
+
+        if (videoTrack && typeof videoTrack.getCapabilities === 'function') {
+            try {
+                const caps = videoTrack.getCapabilities();
+                if (caps && caps.torch) {
+                    torchBtn.hidden = false;
+                    torchBtn.setAttribute('aria-pressed', 'false');
+                }
+            } catch {
+                resetTorchUI();
+            }
+        }
+
+        try {
+            await loadZXing();
+        } catch {
+            if (session !== cameraSession) return;
+            setStatus('reader_status_unavailable', 'error');
+            setMessage('reader_err_engine', 'error');
+            return;
+        }
+
+        if (session !== cameraSession) return;
+
+        setStatus('reader_status_scanning', 'scanning');
+        scheduleNextFrame(session);
+    }
+
+    function scheduleNextFrame(session) {
+        clearTimeout(scanTimer);
+        if (session !== cameraSession || !isModeActive || document.hidden || isPaused) return;
+        scanTimer = setTimeout(() => scanFrame(session), SCAN_INTERVAL_MS);
+    }
+
+    async function scanFrame(session) {
+        if (session !== cameraSession || !isModeActive || document.hidden || isPaused) return;
+        if (isDecodingFrame) {
+            scheduleNextFrame(session);
+            return;
+        }
+
+        if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+            scheduleNextFrame(session);
+            return;
+        }
+
+        isDecodingFrame = true;
+        try {
+            const scale = Math.min(1, MAX_SCAN_DIMENSION / Math.max(video.videoWidth, video.videoHeight));
+            const width = Math.max(1, Math.round(video.videoWidth * scale));
+            const height = Math.max(1, Math.round(video.videoHeight * scale));
+            if (scanCanvas.width !== width || scanCanvas.height !== height) {
+                scanCanvas.width = width;
+                scanCanvas.height = height;
+            }
+            scanCtx.drawImage(video, 0, 0, width, height);
+            const imageData = scanCtx.getImageData(0, 0, width, height);
+
+            const api = await loadZXing();
+            const results = await api.readBarcodes(imageData, {
+                tryHarder: true,
+                maxNumberOfSymbols: 1
+            });
+
+            if (session !== cameraSession || !isModeActive || isPaused) return;
+
+            const hit = Array.isArray(results) && results.find(r => r && r.isValid !== false && r.text);
+            if (hit) {
+                isPaused = true;
+                setStatus('reader_status_detected', 'paused');
+                setMessage(null);
+                recordDetection(hit.text, hit.format, cameraSelect.value);
+                return;
+            }
+        } catch {
+            // Ignore transient frame decode failures and continue scanning.
+        } finally {
+            isDecodingFrame = false;
+        }
+
+        scheduleNextFrame(session);
+    }
+
+    function rasterizeImageFile(file) {
+        return new Promise((resolve, reject) => {
+            const objectUrl = URL.createObjectURL(file);
+            const img = new Image();
+            img.onload = () => {
+                try {
+                    const width = img.naturalWidth || img.width;
+                    const height = img.naturalHeight || img.height;
+                    if (!width || !height) {
+                        reject(new Error('Empty image'));
+                        return;
+                    }
+                    const canvas = document.createElement('canvas');
+                    canvas.width = width;
+                    canvas.height = height;
+                    const ctx = canvas.getContext('2d');
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillRect(0, 0, width, height);
+                    ctx.drawImage(img, 0, 0, width, height);
+                    resolve(ctx.getImageData(0, 0, width, height));
+                } catch (err) {
+                    reject(err);
+                } finally {
+                    URL.revokeObjectURL(objectUrl);
+                }
+            };
+            img.onerror = () => {
+                URL.revokeObjectURL(objectUrl);
+                reject(new Error('Invalid image'));
+            };
+            img.src = objectUrl;
+        });
+    }
+
+    async function decodeImageFile(file) {
+        if (!file) return;
+        if (file.type && !file.type.startsWith('image/')) {
+            setMessage('reader_err_image', 'error');
+            return;
+        }
+
+        setMessage(null);
+        const prevStatusKey = statusKey;
+        const prevStatusState = statusState;
+        if (!stream) {
+            setStatus('reader_status_decoding', 'loading');
+        }
+
+        let api;
+        try {
+            api = await loadZXing();
+        } catch {
+            setMessage('reader_err_engine', 'error');
+            if (!stream) setStatus(prevStatusKey, prevStatusState);
+            return;
+        }
+
+        let results = [];
+        let decodeFailed = false;
+        try {
+            if (file.type === 'image/svg+xml') {
+                const imageData = await rasterizeImageFile(file);
+                results = await api.readBarcodes(imageData, { tryHarder: true, maxNumberOfSymbols: 1 });
+            } else {
+                try {
+                    results = await api.readBarcodes(file, { tryHarder: true, maxNumberOfSymbols: 1 });
+                } catch {
+                    const imageData = await rasterizeImageFile(file);
+                    results = await api.readBarcodes(imageData, { tryHarder: true, maxNumberOfSymbols: 1 });
+                }
+            }
+        } catch {
+            decodeFailed = true;
+        }
+
+        if (decodeFailed) {
+            setMessage('reader_err_image', 'error');
+            if (!stream) setStatus(prevStatusKey, prevStatusState);
+            return;
+        }
+
+        const hit = Array.isArray(results) && results.find(r => r && r.isValid !== false && r.text);
+        if (!hit) {
+            setMessage('reader_err_not_code', 'error');
+            if (!stream) setStatus(prevStatusKey, prevStatusState);
+            return;
+        }
+
+        setMessage(null);
+        if (stream) {
+            isPaused = true;
+            setStatus('reader_status_detected', 'paused');
+        } else {
+            setStatus('reader_status_detected', 'paused');
+        }
+        recordDetection(hit.text, hit.format, 'upload');
+    }
+
+    function legacyCopy(text) {
+        const previousFocus = document.activeElement;
+        const field = document.createElement('textarea');
+        field.value = text;
+        field.setAttribute('readonly', '');
+        field.style.cssText = 'position:fixed;inset-block-start:0;opacity:0';
+        document.body.append(field);
+        field.select();
+        try {
+            return document.execCommand('copy');
+        } catch {
+            return false;
+        } finally {
+            field.remove();
+            if (previousFocus && typeof previousFocus.focus === 'function') {
+                previousFocus.focus({ preventScroll: true });
+            }
+        }
+    }
+
+    function showCopyFeedback(ok) {
+        clearTimeout(copyTimer);
+        copyState = ok ? 'copied' : 'failed';
+        copyBtn.toggleAttribute('data-copied', ok);
+        const key = ok ? 'reader_copied' : 'reader_copy_failed';
+        let announcement = i18n.t(key);
+        copyLabel.textContent = announcement;
+        if (announcement === lastLiveMessage) announcement += '\u00A0';
+        lastLiveMessage = announcement;
+        copyStatus.textContent = '';
+        requestAnimationFrame(() => {
+            copyStatus.textContent = announcement;
+        });
+
+        copyTimer = setTimeout(() => {
+            copyState = null;
+            copyBtn.removeAttribute('data-copied');
+            copyLabel.textContent = i18n.t('reader_copy');
+            copyStatus.textContent = '';
+        }, 2000);
+    }
+
+    copyBtn.addEventListener('click', async () => {
+        const text = activeEntry?.value;
+        if (!text) return;
+        try {
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+                await navigator.clipboard.writeText(text);
+                showCopyFeedback(true);
+                return;
+            }
+            showCopyFeedback(legacyCopy(text));
+        } catch {
+            showCopyFeedback(legacyCopy(text));
+        }
+    });
+
+    againBtn.addEventListener('click', () => {
+        setMessage(null);
+        isPaused = false;
+        if (stream) {
+            setStatus('reader_status_scanning', 'scanning');
+            scheduleNextFrame(cameraSession);
+        } else if (isModeActive && !document.hidden) {
+            startCamera();
+        }
+    });
+
+    cameraSelect.addEventListener('change', () => {
+        if (isModeActive && !document.hidden) {
+            startCamera();
+        }
+    });
+
+    torchBtn.addEventListener('click', async () => {
+        if (!videoTrack) return;
+        const next = !torchOn;
+        try {
+            await videoTrack.applyConstraints({ advanced: [{ torch: next }] });
+            torchOn = next;
+            torchBtn.setAttribute('aria-pressed', String(torchOn));
+        } catch {
+            // Ignore torch toggle failures on devices that disallow it.
+        }
+    });
+
+    fileInput.addEventListener('change', () => {
+        const file = fileInput.files && fileInput.files[0];
+        fileInput.value = '';
+        if (file) decodeImageFile(file);
+    });
+
+    dropZone.addEventListener('dragover', event => {
+        event.preventDefault();
+        dropZone.classList.add('drag-over');
+    });
+
+    ['dragleave', 'dragend'].forEach(evt => {
+        dropZone.addEventListener(evt, () => dropZone.classList.remove('drag-over'));
+    });
+
+    dropZone.addEventListener('drop', event => {
+        event.preventDefault();
+        dropZone.classList.remove('drag-over');
+        const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
+        if (file) decodeImageFile(file);
+    });
+
+    document.addEventListener('visibilitychange', () => {
+        if (!isModeActive) return;
+        if (document.hidden) {
+            stopCamera();
+        } else if (!isPaused) {
+            startCamera();
+        }
+    });
+
+    document.addEventListener('mode:enter', event => {
+        if (event.detail.mode !== 'lector') return;
+        isModeActive = true;
+        if (!document.hidden) {
+            startCamera();
+        }
+    });
+
+    document.addEventListener('mode:leave', event => {
+        if (event.detail.mode !== 'lector') return;
+        isModeActive = false;
+        isPaused = false;
+        stopCamera();
+    });
+
+    document.addEventListener('langchange', () => {
+        statusText.textContent = i18n.t(statusKey);
+        if (messageKey) messageEl.textContent = i18n.t(messageKey);
+        if (copyState === 'copied') {
+            copyLabel.textContent = i18n.t('reader_copied');
+        } else if (copyState === 'failed') {
+            copyLabel.textContent = i18n.t('reader_copy_failed');
+        } else {
+            copyLabel.textContent = i18n.t('reader_copy');
+        }
+        renderResult();
+        renderHistory();
+    });
+
+    // Initial render of persisted history and empty result state.
+    renderResult();
+    renderHistory();
+})();

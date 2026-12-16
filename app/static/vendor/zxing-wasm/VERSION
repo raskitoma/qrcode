@@ -1,0 +1,8 @@
+package: zxing-wasm
+version: 3.1.9
+source: https://www.npmjs.com/package/zxing-wasm
+files:
+  index.js (from dist/iife/reader/index.js)
+    sha256: 456a27a109cfc6019695f19de634e8aac9e92b0b984757036de467a3c4f31057
+  zxing_reader.wasm (from dist/reader/zxing_reader.wasm)
+    sha256: 98354cd653ca45dd875673c34ab4b0e995672f3eda758d6ab79a1ed8b77811f1
