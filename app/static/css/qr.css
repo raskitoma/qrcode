@@ -411,3 +411,11 @@ input[type="range"]::-webkit-slider-thumb {
 .fade-in {
     animation: fadeIn 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
+
+@media (max-width: 520px) {
+    header { padding: 0 12px; }
+    .nav-actions { gap: 8px; min-width: 0; }
+    .logo { display: block; height: 26px; }
+    .lang-select { padding: 8px; font-size: 0.82rem; max-width: 120px; }
+    main { flex-direction: column; justify-content: flex-start; }
+}

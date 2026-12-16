@@ -93,7 +93,13 @@ const translations = {
         upload_text: "Choose or Drop image...",
         label_size: "Logo Size (max 15%)",
         placeholder: "Waiting for content...",
-        rights: "All Rights Reserved."
+        rights: "All Rights Reserved.",
+        mode_label: "Mode",
+        mode_qr: "Create QR code",
+        mode_qr_short: "QR code",
+        mode_barcode: "Create barcode",
+        mode_barcode_short: "Barcode",
+        mode_lector: "Reader"
     },
     es: {
         title: "Generar QR",
@@ -109,7 +115,41 @@ const translations = {
         upload_text: "Elige o suelta imagen...",
         label_size: "Tamaño (máx 15%)",
         placeholder: "Esperando contenido...",
-        rights: "Todos los derechos reservados."
+        rights: "Todos los derechos reservados.",
+        mode_label: "Modo",
+        mode_qr: "Crear QR code",
+        mode_qr_short: "QR code",
+        mode_barcode: "Crear barcode",
+        mode_barcode_short: "Barcode",
+        mode_lector: "Lector"
+    }
+};
+
+let activeLanguage = 'en';
+window.I18N = {
+    get lang() {
+        return activeLanguage;
+    },
+    t(key) {
+        return translations[activeLanguage][key] ?? translations.en[key] ?? key;
+    },
+    register(strings) {
+        Object.assign(translations.en, strings.en);
+        Object.assign(translations.es, strings.es);
+        this.apply();
+    },
+    apply(lang = activeLanguage) {
+        activeLanguage = lang === 'es' ? 'es' : 'en';
+        document.documentElement.lang = activeLanguage;
+        document.querySelectorAll('[data-i18n]').forEach(element => {
+            const value = this.t(element.dataset.i18n);
+            const attribute = element.dataset.i18nAttr;
+            if (attribute) {
+                element.setAttribute(attribute, value);
+            } else {
+                element.textContent = value;
+            }
+        });
     }
 };
 
@@ -134,7 +174,7 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     let currentTheme = localStorage.getItem('theme') || 'dark';
-    let currentLang = localStorage.getItem('lang') || 'en';
+    let currentLang = localStorage.getItem('lang') === 'es' ? 'es' : 'en';
     let currentObjectUrl = null;
 
     // Set defaults if not present
@@ -229,6 +269,8 @@ document.addEventListener('DOMContentLoaded', () => {
             if (el) el.textContent = t[id];
         });
         if (!elements.logoInput.files.length) elements.uploadText.textContent = t.upload_text;
+        window.I18N.apply(lang);
+        document.dispatchEvent(new CustomEvent('langchange', { detail: { lang } }));
     }
 
     function updateYear() {
