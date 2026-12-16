@@ -48,6 +48,7 @@
 }
 
 #reader-viewfinder[data-state="detected"] .scan-line,
+#reader-viewfinder[data-state="detected"] #reader-video,
 #reader-viewfinder[data-state="detected"] .vf-placeholder {
     visibility: hidden;
 }

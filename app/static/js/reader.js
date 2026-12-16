@@ -84,6 +84,8 @@
     const HISTORY_KEY = 'scanHistory';
     const HISTORY_LIMIT = 10;
     const SCAN_INTERVAL_MS = 250;
+    const DETECTION_HOLD_MS = 3000;
+    const DUPLICATE_SUPPRESS_MS = 3000;
     const MAX_SCAN_DIMENSION = 1280;
     const VENDOR_BASE = '/vendor/zxing-wasm/';
     // Let ZXing finish tracing a lone linear barcode after recognizing it.
@@ -152,6 +154,8 @@
     let cameraSession = 0;
     let pendingUpload = null;
     let detectedValue = null;
+    let detectionTimer = null;
+    const cameraSightings = new Map();
     let audioContext = null;
 
     let statusKey = 'reader_status_idle';
@@ -311,6 +315,8 @@
     }
 
     function clearCapture() {
+        clearTimeout(detectionTimer);
+        detectionTimer = null;
         detectedValue = null;
         capture.hidden = true;
         captureImage.width = captureImage.height = 0;
@@ -318,6 +324,7 @@
     }
 
     function showDetection(hit, sourceImage, source) {
+        clearTimeout(detectionTimer);
         const { width, height } = sourceImage;
         captureImage.width = width;
         captureImage.height = height;
@@ -330,13 +337,35 @@
             ? points.map(({ x, y }) => `${x},${y}`).join(' ')
             : '');
 
-        stopCamera();
         detectedValue = hit.text;
+        if (source === 'upload') stopCamera();
         capture.hidden = false;
         setStatus('reader_status_detected', 'detected');
         setMessage(null);
         recordDetection(hit.text, hit.format, source);
         window.readerBeep();
+
+        const holdStartedAt = performance.now();
+        detectionTimer = setTimeout(() => {
+            clearCapture();
+            if (source !== 'upload') {
+                // Time spent showing the capture does not count as time away from a code.
+                const holdDuration = performance.now() - holdStartedAt;
+                for (const [value, seenAt] of cameraSightings) {
+                    cameraSightings.set(value, seenAt + holdDuration);
+                }
+                if (videoTrack?.readyState === 'live') {
+                    setStatus('reader_status_scanning', 'scanning');
+                    scheduleNextFrame(cameraSession);
+                    return;
+                }
+                if (!stream && !document.hidden) {
+                    startCamera();
+                    return;
+                }
+            }
+            setStatus('reader_status_idle', 'idle');
+        }, DETECTION_HOLD_MS);
     }
 
     function setMessage(key, kind = 'error') {
@@ -502,7 +531,7 @@
         video.srcObject = null;
         viewfinder.classList.remove('is-active');
         resetTorchUI();
-        setStatus('reader_status_idle', 'idle');
+        if (detectedValue === null) setStatus('reader_status_idle', 'idle');
     }
 
     async function requestCameraStream(facingMode) {
@@ -602,6 +631,25 @@
         scanTimer = setTimeout(() => scanFrame(session), SCAN_INTERVAL_MS);
     }
 
+    function findNewCameraHit(results) {
+        const now = performance.now();
+        for (const [value, seenAt] of cameraSightings) {
+            if (now - seenAt >= DUPLICATE_SUPPRESS_MS) cameraSightings.delete(value);
+        }
+
+        let hit;
+        for (const result of results) {
+            if (!result || result.isValid === false || !result.text) continue;
+            if (cameraSightings.has(result.text)) {
+                cameraSightings.set(result.text, now);
+            } else {
+                hit ??= result;
+            }
+        }
+        if (hit) cameraSightings.set(hit.text, now);
+        return hit;
+    }
+
     async function scanFrame(session) {
         if (session !== cameraSession || !isModeActive || document.hidden || detectedValue !== null) return;
         if (isDecodingFrame || pendingUpload) {
@@ -631,10 +679,12 @@
 
             if (session !== cameraSession || !isModeActive) return;
 
-            const hit = Array.isArray(results) && results.find(r => r && r.isValid !== false && r.text);
-            if (hit && !pendingUpload) {
-                showDetection(hit, scanCanvas, cameraSelect.value);
-                return;
+            if (!pendingUpload && Array.isArray(results)) {
+                const hit = findNewCameraHit(results);
+                if (hit) {
+                    showDetection(hit, scanCanvas, cameraSelect.value);
+                    return;
+                }
             }
         } catch {
             // Ignore transient frame decode failures and continue scanning.
@@ -791,11 +841,13 @@
 
     againBtn.addEventListener('click', () => {
         pendingUpload = null;
+        cameraSightings.clear();
         startCamera();
     });
 
     cameraSelect.addEventListener('change', () => {
         pendingUpload = null;
+        cameraSightings.clear();
         startCamera();
     });
 
@@ -835,10 +887,10 @@
     });
 
     document.addEventListener('visibilitychange', () => {
-        if (!isModeActive || detectedValue !== null) return;
+        if (!isModeActive) return;
         if (document.hidden) {
             stopCamera();
-        } else {
+        } else if (detectedValue === null) {
             startCamera();
         }
     });
@@ -855,6 +907,7 @@
         if (event.detail.mode !== 'lector') return;
         isModeActive = false;
         pendingUpload = null;
+        cameraSightings.clear();
         clearCapture();
         stopCamera();
     });
