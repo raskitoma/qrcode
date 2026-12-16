@@ -86,6 +86,8 @@
     const SCAN_INTERVAL_MS = 250;
     const MAX_SCAN_DIMENSION = 1280;
     const VENDOR_BASE = '/vendor/zxing-wasm/';
+    // Let ZXing finish tracing a lone linear barcode after recognizing it.
+    const READ_OPTIONS = { tryHarder: true, maxNumberOfSymbols: 2 };
 
     const FORMAT_LABELS = {
         QRCode: 'QR Code',
@@ -114,6 +116,10 @@
 
     const viewfinder = document.getElementById('reader-viewfinder');
     const video = document.getElementById('reader-video');
+    const capture = document.getElementById('reader-capture');
+    const captureImage = document.getElementById('reader-capture-image');
+    const captureOutline = document.getElementById('reader-capture-outline');
+    const capturePolygon = captureOutline.querySelector('polygon');
     const statusText = document.getElementById('reader-status-text');
     const cameraSelect = document.getElementById('reader-camera');
     const torchBtn = document.getElementById('reader-torch');
@@ -138,13 +144,15 @@
 
     let zxingPromise = null;
     let isModeActive = false;
-    let isPaused = false;
     let stream = null;
     let videoTrack = null;
     let torchOn = false;
     let scanTimer = null;
     let isDecodingFrame = false;
     let cameraSession = 0;
+    let pendingUpload = null;
+    let detectedValue = null;
+    let audioContext = null;
 
     let statusKey = 'reader_status_idle';
     let statusState = 'idle';
@@ -157,6 +165,49 @@
     let copyTimer = null;
     let copyState = null;
     let lastLiveMessage = '';
+
+    async function unlockAudio() {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContext) return;
+        try {
+            audioContext ??= new AudioContext();
+            if (audioContext.state !== 'running') await audioContext.resume();
+        } catch {
+            // Audio is optional when playback is unavailable.
+        }
+    }
+
+    async function playSuccessSound() {
+        if (!audioContext) return;
+        await unlockAudio();
+        if (audioContext.state !== 'running') return;
+
+        const now = audioContext.currentTime;
+        for (const [frequency, delay] of [[660, 0], [880, 0.08]]) {
+            const start = now + delay;
+            const end = start + 0.11;
+            const tone = audioContext.createOscillator();
+            const gain = audioContext.createGain();
+            tone.type = 'sine';
+            tone.frequency.value = frequency;
+            gain.gain.setValueAtTime(0.0001, start);
+            gain.gain.exponentialRampToValueAtTime(0.14, start + 0.012);
+            gain.gain.exponentialRampToValueAtTime(0.0001, end);
+            tone.connect(gain);
+            gain.connect(audioContext.destination);
+            tone.onended = () => {
+                tone.disconnect();
+                gain.disconnect();
+            };
+            tone.start(start);
+            tone.stop(end);
+        }
+    }
+
+    window.readerBeep = playSuccessSound;
+    for (const gesture of ['pointerdown', 'click', 'touchend', 'keydown']) {
+        document.addEventListener(gesture, unlockAudio, { capture: true, passive: true });
+    }
 
     function loadZXing() {
         if (zxingPromise) return zxingPromise;
@@ -247,9 +298,45 @@
     function setStatus(key, state) {
         statusKey = key;
         statusState = state;
+        renderStatus();
+    }
+
+    function renderStatus() {
+        const showDecoding = pendingUpload && statusState !== 'scanning' && statusState !== 'detected';
+        const state = showDecoding ? 'loading' : statusState;
         viewfinder.dataset.state = state;
         viewfinder.classList.toggle('is-scanning', state === 'scanning');
-        statusText.textContent = i18n.t(key);
+        statusText.textContent = detectedValue ?? i18n.t(showDecoding ? 'reader_status_decoding' : statusKey);
+        statusText.title = detectedValue ?? '';
+    }
+
+    function clearCapture() {
+        detectedValue = null;
+        capture.hidden = true;
+        captureImage.width = captureImage.height = 0;
+        capturePolygon.removeAttribute('points');
+    }
+
+    function showDetection(hit, sourceImage, source) {
+        const { width, height } = sourceImage;
+        captureImage.width = width;
+        captureImage.height = height;
+        captureImage.getContext('2d').drawImage(sourceImage, 0, 0);
+
+        // SVG's centered "meet" uses the same scale and letterbox offsets as object-fit: contain.
+        captureOutline.setAttribute('viewBox', `0 0 ${width} ${height}`);
+        const points = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft'].map(key => hit.position?.[key]);
+        capturePolygon.setAttribute('points', points.every(point => point && Number.isFinite(point.x) && Number.isFinite(point.y))
+            ? points.map(({ x, y }) => `${x},${y}`).join(' ')
+            : '');
+
+        stopCamera();
+        detectedValue = hit.text;
+        capture.hidden = false;
+        setStatus('reader_status_detected', 'detected');
+        setMessage(null);
+        recordDetection(hit.text, hit.format, source);
+        window.readerBeep();
     }
 
     function setMessage(key, kind = 'error') {
@@ -434,9 +521,9 @@
 
     async function startCamera() {
         if (!isModeActive || document.hidden) return;
+        clearCapture();
         stopCamera();
         const session = cameraSession;
-        isPaused = false;
         setMessage(null);
 
         if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
@@ -510,14 +597,14 @@
     }
 
     function scheduleNextFrame(session) {
+        if (session !== cameraSession || !isModeActive || document.hidden || detectedValue !== null) return;
         clearTimeout(scanTimer);
-        if (session !== cameraSession || !isModeActive || document.hidden || isPaused) return;
         scanTimer = setTimeout(() => scanFrame(session), SCAN_INTERVAL_MS);
     }
 
     async function scanFrame(session) {
-        if (session !== cameraSession || !isModeActive || document.hidden || isPaused) return;
-        if (isDecodingFrame) {
+        if (session !== cameraSession || !isModeActive || document.hidden || detectedValue !== null) return;
+        if (isDecodingFrame || pendingUpload) {
             scheduleNextFrame(session);
             return;
         }
@@ -540,25 +627,19 @@
             const imageData = scanCtx.getImageData(0, 0, width, height);
 
             const api = await loadZXing();
-            const results = await api.readBarcodes(imageData, {
-                tryHarder: true,
-                maxNumberOfSymbols: 1
-            });
+            const results = await api.readBarcodes(imageData, READ_OPTIONS);
 
-            if (session !== cameraSession || !isModeActive || isPaused) return;
+            if (session !== cameraSession || !isModeActive) return;
 
             const hit = Array.isArray(results) && results.find(r => r && r.isValid !== false && r.text);
-            if (hit) {
-                isPaused = true;
-                setStatus('reader_status_detected', 'paused');
-                setMessage(null);
-                recordDetection(hit.text, hit.format, cameraSelect.value);
+            if (hit && !pendingUpload) {
+                showDetection(hit, scanCanvas, cameraSelect.value);
                 return;
             }
         } catch {
             // Ignore transient frame decode failures and continue scanning.
         } finally {
-            isDecodingFrame = false;
+            if (session === cameraSession) isDecodingFrame = false;
         }
 
         scheduleNextFrame(session);
@@ -583,7 +664,7 @@
                     ctx.fillStyle = '#ffffff';
                     ctx.fillRect(0, 0, width, height);
                     ctx.drawImage(img, 0, 0, width, height);
-                    resolve(ctx.getImageData(0, 0, width, height));
+                    resolve(canvas);
                 } catch (err) {
                     reject(err);
                 } finally {
@@ -599,67 +680,56 @@
     }
 
     async function decodeImageFile(file) {
-        if (!file) return;
+        if (!file || !isModeActive) return;
+        const upload = {};
+        pendingUpload = upload;
         if (file.type && !file.type.startsWith('image/')) {
+            pendingUpload = null;
+            renderStatus();
             setMessage('reader_err_image', 'error');
             return;
         }
 
         setMessage(null);
-        const prevStatusKey = statusKey;
-        const prevStatusState = statusState;
-        if (!stream) {
-            setStatus('reader_status_decoding', 'loading');
-        }
+        renderStatus();
 
         let api;
         try {
             api = await loadZXing();
         } catch {
+            if (pendingUpload !== upload) return;
+            pendingUpload = null;
+            renderStatus();
             setMessage('reader_err_engine', 'error');
-            if (!stream) setStatus(prevStatusKey, prevStatusState);
             return;
         }
 
-        let results = [];
-        let decodeFailed = false;
+        if (pendingUpload !== upload) return;
+        let image;
+        let results;
         try {
-            if (file.type === 'image/svg+xml') {
-                const imageData = await rasterizeImageFile(file);
-                results = await api.readBarcodes(imageData, { tryHarder: true, maxNumberOfSymbols: 1 });
-            } else {
-                try {
-                    results = await api.readBarcodes(file, { tryHarder: true, maxNumberOfSymbols: 1 });
-                } catch {
-                    const imageData = await rasterizeImageFile(file);
-                    results = await api.readBarcodes(imageData, { tryHarder: true, maxNumberOfSymbols: 1 });
-                }
-            }
+            image = await rasterizeImageFile(file);
+            if (pendingUpload !== upload) return;
+            const imageData = image.getContext('2d').getImageData(0, 0, image.width, image.height);
+            results = await api.readBarcodes(imageData, READ_OPTIONS);
         } catch {
-            decodeFailed = true;
-        }
-
-        if (decodeFailed) {
+            if (pendingUpload !== upload) return;
+            pendingUpload = null;
+            renderStatus();
             setMessage('reader_err_image', 'error');
-            if (!stream) setStatus(prevStatusKey, prevStatusState);
             return;
         }
 
+        if (pendingUpload !== upload) return;
+        pendingUpload = null;
         const hit = Array.isArray(results) && results.find(r => r && r.isValid !== false && r.text);
         if (!hit) {
+            renderStatus();
             setMessage('reader_err_not_code', 'error');
-            if (!stream) setStatus(prevStatusKey, prevStatusState);
             return;
         }
 
-        setMessage(null);
-        if (stream) {
-            isPaused = true;
-            setStatus('reader_status_detected', 'paused');
-        } else {
-            setStatus('reader_status_detected', 'paused');
-        }
-        recordDetection(hit.text, hit.format, 'upload');
+        showDetection(hit, image, 'upload');
     }
 
     function legacyCopy(text) {
@@ -720,20 +790,13 @@
     });
 
     againBtn.addEventListener('click', () => {
-        setMessage(null);
-        isPaused = false;
-        if (stream) {
-            setStatus('reader_status_scanning', 'scanning');
-            scheduleNextFrame(cameraSession);
-        } else if (isModeActive && !document.hidden) {
-            startCamera();
-        }
+        pendingUpload = null;
+        startCamera();
     });
 
     cameraSelect.addEventListener('change', () => {
-        if (isModeActive && !document.hidden) {
-            startCamera();
-        }
+        pendingUpload = null;
+        startCamera();
     });
 
     torchBtn.addEventListener('click', async () => {
@@ -749,6 +812,7 @@
     });
 
     fileInput.addEventListener('change', () => {
+        unlockAudio();
         const file = fileInput.files && fileInput.files[0];
         fileInput.value = '';
         if (file) decodeImageFile(file);
@@ -771,10 +835,10 @@
     });
 
     document.addEventListener('visibilitychange', () => {
-        if (!isModeActive) return;
+        if (!isModeActive || detectedValue !== null) return;
         if (document.hidden) {
             stopCamera();
-        } else if (!isPaused) {
+        } else {
             startCamera();
         }
     });
@@ -790,12 +854,13 @@
     document.addEventListener('mode:leave', event => {
         if (event.detail.mode !== 'lector') return;
         isModeActive = false;
-        isPaused = false;
+        pendingUpload = null;
+        clearCapture();
         stopCamera();
     });
 
     document.addEventListener('langchange', () => {
-        statusText.textContent = i18n.t(statusKey);
+        renderStatus();
         if (messageKey) messageEl.textContent = i18n.t(messageKey);
         if (copyState === 'copied') {
             copyLabel.textContent = i18n.t('reader_copied');

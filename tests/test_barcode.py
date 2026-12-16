@@ -139,8 +139,8 @@ class BarcodeAppTestCase(unittest.TestCase):
         for mode in ("qr", "barcode", "lector"):
             self.assertIn(f'data-mode="{mode}" role="tab"'.encode(), response.data)
         self.assertIn(b'id="panel-lector"', response.data)
-        for path in ("/js/reader.js?v=1", "/css/reader.css?v=1"):
-            self.assertIn(path.encode(), response.data)
+        for path in ("/js/reader.js", "/css/reader.css"):
+            self.assertIn(f"{path}?v=".encode(), response.data)
             with self.client.get(path) as placeholder:
                 self.assertEqual(placeholder.status_code, 200)
                 self.assertGreater(len(placeholder.data), 0)

@@ -94,6 +94,7 @@ const translations = {
         label_size: "Logo Size (max 15%)",
         placeholder: "Waiting for content...",
         rights: "All Rights Reserved.",
+        lang_label: "Language",
         mode_label: "Mode",
         mode_qr: "Create QR code",
         mode_qr_short: "QR code",
@@ -116,6 +117,7 @@ const translations = {
         label_size: "Tamaño (máx 15%)",
         placeholder: "Esperando contenido...",
         rights: "Todos los derechos reservados.",
+        lang_label: "Idioma",
         mode_label: "Modo",
         mode_qr: "Crear QR code",
         mode_qr_short: "QR code",
@@ -183,6 +185,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
     document.documentElement.setAttribute('data-theme', currentTheme);
     elements.langSelect.value = currentLang;
+    const compactHeader = window.matchMedia('(max-width: 520px)');
+    function updateLanguageLabels() {
+        for (const option of elements.langSelect.options) {
+            if (compactHeader.matches) {
+                option.label = option.dataset.shortLabel;
+            } else {
+                option.removeAttribute('label');
+            }
+        }
+    }
+    updateLanguageLabels();
+    compactHeader.addEventListener('change', updateLanguageLabels);
     updateYear();
     applyLocalization(currentLang);
     updateThemeUI(currentTheme);
