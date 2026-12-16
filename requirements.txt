@@ -12,3 +12,7 @@ svglib==1.5.1
 reportlab==4.3.1
 rl-renderPM==4.0.3
 
+python-barcode==0.16.1
+ppf.datamatrix==0.2
+pdf417gen==0.8.1
+zint-bindings==1.2.2
