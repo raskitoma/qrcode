@@ -170,6 +170,16 @@
     let copyState = null;
     let lastLiveMessage = '';
 
+    function updateViewfinderRatio() {
+        const { videoWidth, videoHeight } = video;
+        if (videoWidth && videoHeight) {
+            viewfinder.style.setProperty('--reader-camera-ratio', `${videoWidth} / ${videoHeight}`);
+        }
+    }
+
+    video.addEventListener('loadedmetadata', updateViewfinderRatio);
+    video.addEventListener('resize', updateViewfinderRatio);
+
     async function unlockAudio() {
         const AudioContext = window.AudioContext || window.webkitAudioContext;
         if (!AudioContext) return;
@@ -537,7 +547,7 @@
     async function requestCameraStream(facingMode) {
         try {
             return await navigator.mediaDevices.getUserMedia({
-                video: { facingMode: { ideal: facingMode } },
+                video: { facingMode: { ideal: facingMode }, width: { ideal: 1920 }, height: { ideal: 1080 } },
                 audio: false
             });
         } catch (err) {

@@ -139,17 +139,12 @@ main { flex-direction: column; gap: 22px; }
 }
 .vf-bg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; opacity: 0.35; filter: blur(1px) grayscale(0.3); }
 .vf-bg img { width: 46%; transform: perspective(500px) rotateX(18deg) rotateZ(-6deg); background: #ddd; padding: 4px; border-radius: 6px; }
-.vf-frame { position: absolute; left: 50%; top: 50%; width: 62%; aspect-ratio: 1/1; transform: translate(-50%, -50%); }
+.vf-frame { position: absolute; inset: 5px; pointer-events: none; }
 .vf-frame .c { position: absolute; width: 28px; height: 28px; border: 3px solid var(--accent-color); }
 .c.tl { top: 0; left: 0; border-right: 0; border-bottom: 0; border-radius: 10px 0 0 0; }
 .c.tr { top: 0; right: 0; border-left: 0; border-bottom: 0; border-radius: 0 10px 0 0; }
 .c.bl { bottom: 0; left: 0; border-right: 0; border-top: 0; border-radius: 0 0 0 10px; }
 .c.br { bottom: 0; right: 0; border-left: 0; border-top: 0; border-radius: 0 0 10px 0; }
-.scan-line {
-    position: absolute; left: 6%; right: 6%; top: 55%; height: 2px;
-    background: linear-gradient(90deg, transparent, #60a5fa, transparent);
-    box-shadow: 0 0 14px 3px var(--accent-glow);
-}
 .vf-status {
     position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%);
     display: flex; align-items: center; gap: 7px;

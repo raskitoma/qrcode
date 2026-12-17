@@ -13,12 +13,18 @@
 }
 
 /* Viewfinder video and states */
+#reader-viewfinder {
+    box-sizing: content-box;
+    width: auto;
+    aspect-ratio: var(--reader-camera-ratio, 4 / 3);
+}
+
 #reader-video {
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
-    object-fit: cover;
+    object-fit: contain;
     display: block;
     opacity: 0;
     transition: opacity 0.25s ease;
@@ -83,25 +89,18 @@
     pointer-events: none;
 }
 
-.viewfinder .scan-line {
+#reader-viewfinder .scan-line {
+    position: absolute;
+    inset: 50% 0 auto;
+    height: 2px;
+    transform: translateY(-50%);
+    background: linear-gradient(90deg, transparent, #ff3b4d 12%, #ff3b4d 88%, transparent);
+    filter: drop-shadow(0 0 4px rgba(255, 59, 77, 0.8));
     opacity: 0.35;
 }
 
-.viewfinder.is-scanning .scan-line {
+#reader-viewfinder.is-scanning .scan-line {
     opacity: 1;
-    animation: readerScanLine 2.4s ease-in-out infinite;
-}
-
-@keyframes readerScanLine {
-    0%, 100% { top: 14%; }
-    50% { top: 86%; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .viewfinder.is-scanning .scan-line {
-        animation: none;
-        top: 50%;
-    }
 }
 
 .vf-status {
@@ -298,6 +297,11 @@
 @media (max-width: 520px) {
     #panel-lector .form-card {
         padding: 22px;
+    }
+
+    #reader-viewfinder {
+        margin-inline: -15px;
+        border-radius: 16px;
     }
 
     #panel-lector .result-head {
