@@ -131,7 +131,7 @@ main { flex-direction: column; gap: 22px; }
 .viewfinder {
     position: relative; z-index: 2;
     width: 100%;
-    aspect-ratio: 4/3;
+    aspect-ratio: 2.4 / 1;
     border-radius: 20px;
     overflow: hidden;
     background: radial-gradient(circle at 50% 40%, #1c1f26 0%, #07080a 80%);
@@ -139,7 +139,7 @@ main { flex-direction: column; gap: 22px; }
 }
 .vf-bg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; opacity: 0.35; filter: blur(1px) grayscale(0.3); }
 .vf-bg img { width: 46%; transform: perspective(500px) rotateX(18deg) rotateZ(-6deg); background: #ddd; padding: 4px; border-radius: 6px; }
-.vf-frame { position: absolute; inset: 5px; pointer-events: none; }
+.vf-frame { position: absolute; inset: 6px; pointer-events: none; }
 .vf-frame .c { position: absolute; width: 28px; height: 28px; border: 3px solid var(--accent-color); }
 .c.tl { top: 0; left: 0; border-right: 0; border-bottom: 0; border-radius: 10px 0 0 0; }
 .c.tr { top: 0; right: 0; border-left: 0; border-bottom: 0; border-radius: 0 10px 0 0; }

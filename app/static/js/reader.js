@@ -4,7 +4,6 @@
 
     i18n.register({
         en: {
-            reader_title: 'QR / barcode reader',
             reader_subtitle: 'Point the camera at a code or upload an image.',
             reader_camera_label: 'Camera',
             reader_cam_rear: 'Rear camera',
@@ -42,7 +41,6 @@
             reader_src_upload: 'uploaded image'
         },
         es: {
-            reader_title: 'Lector de QR / barcode',
             reader_subtitle: 'Apunta la cámara a un código o sube una imagen.',
             reader_camera_label: 'Cámara',
             reader_cam_rear: 'Cámara trasera',
@@ -88,8 +86,8 @@
     const DUPLICATE_SUPPRESS_MS = 3000;
     const MAX_SCAN_DIMENSION = 1280;
     const VENDOR_BASE = '/vendor/zxing-wasm/';
-    // Let ZXing finish tracing a lone linear barcode after recognizing it.
-    const READ_OPTIONS = { tryHarder: true, maxNumberOfSymbols: 2 };
+    const CAMERA_READ_OPTIONS = { tryHarder: true };
+    const UPLOAD_READ_OPTIONS = { tryHarder: true, maxNumberOfSymbols: 2 };
 
     const FORMAT_LABELS = {
         QRCode: 'QR Code',
@@ -117,6 +115,7 @@
     if (!panel) return;
 
     const viewfinder = document.getElementById('reader-viewfinder');
+    const guide = viewfinder.querySelector('.vf-frame');
     const video = document.getElementById('reader-video');
     const capture = document.getElementById('reader-capture');
     const captureImage = document.getElementById('reader-capture-image');
@@ -169,16 +168,6 @@
     let copyTimer = null;
     let copyState = null;
     let lastLiveMessage = '';
-
-    function updateViewfinderRatio() {
-        const { videoWidth, videoHeight } = video;
-        if (videoWidth && videoHeight) {
-            viewfinder.style.setProperty('--reader-camera-ratio', `${videoWidth} / ${videoHeight}`);
-        }
-    }
-
-    video.addEventListener('loadedmetadata', updateViewfinderRatio);
-    video.addEventListener('resize', updateViewfinderRatio);
 
     async function unlockAudio() {
         const AudioContext = window.AudioContext || window.webkitAudioContext;
@@ -333,19 +322,28 @@
         capturePolygon.removeAttribute('points');
     }
 
-    function showDetection(hit, sourceImage, source) {
+    function positionPoints(hit) {
+        const points = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft'].map(key => hit.position?.[key]);
+        return points.every(point => point && Number.isFinite(point.x) && Number.isFinite(point.y))
+            ? points
+            : [];
+    }
+
+    function showDetection(hit, sourceImage, source, points = positionPoints(hit)) {
         clearTimeout(detectionTimer);
         const { width, height } = sourceImage;
-        captureImage.width = width;
-        captureImage.height = height;
-        captureImage.getContext('2d').drawImage(sourceImage, 0, 0);
+        if (sourceImage !== captureImage) {
+            captureImage.width = width;
+            captureImage.height = height;
+            captureImage.getContext('2d').drawImage(sourceImage, 0, 0);
+        }
 
-        // SVG's centered "meet" uses the same scale and letterbox offsets as object-fit: contain.
+        const fromCamera = source !== 'upload';
+        capture.classList.toggle('is-camera', fromCamera);
+        // Center the outline with the same cover or contain scaling as the frozen image.
+        captureOutline.setAttribute('preserveAspectRatio', fromCamera ? 'xMidYMid slice' : 'xMidYMid meet');
         captureOutline.setAttribute('viewBox', `0 0 ${width} ${height}`);
-        const points = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft'].map(key => hit.position?.[key]);
-        capturePolygon.setAttribute('points', points.every(point => point && Number.isFinite(point.x) && Number.isFinite(point.y))
-            ? points.map(({ x, y }) => `${x},${y}`).join(' ')
-            : '');
+        capturePolygon.setAttribute('points', points.map(({ x, y }) => `${x},${y}`).join(' '));
 
         detectedValue = hit.text;
         if (source === 'upload') stopCamera();
@@ -608,16 +606,10 @@
 
         viewfinder.classList.add('is-active');
 
-        if (videoTrack && typeof videoTrack.getCapabilities === 'function') {
-            try {
-                const caps = videoTrack.getCapabilities();
-                if (caps && caps.torch) {
-                    torchBtn.hidden = false;
-                    torchBtn.setAttribute('aria-pressed', 'false');
-                }
-            } catch {
-                resetTorchUI();
-            }
+        try {
+            torchBtn.hidden = videoTrack?.getCapabilities?.()?.torch !== true;
+        } catch {
+            resetTorchUI();
         }
 
         try {
@@ -641,23 +633,66 @@
         scanTimer = setTimeout(() => scanFrame(session), SCAN_INTERVAL_MS);
     }
 
-    function findNewCameraHit(results) {
+    function selectHit(results, aimX, aimY) {
+        if (!Array.isArray(results)) return;
+
+        let hit;
+        let hitCrossesLine = false;
+        let hitDistance = Infinity;
+        for (const result of results) {
+            if (!result || result.isValid === false || !result.text) continue;
+
+            const points = positionPoints(result);
+            if (!points.length) {
+                hit ??= result;
+                continue;
+            }
+            const xs = points.map(point => point.x);
+            const ys = points.map(point => point.y);
+            const top = Math.min(...ys);
+            const bottom = Math.max(...ys);
+            const crossesLine = top <= aimY && bottom >= aimY;
+            const centerX = (Math.min(...xs) + Math.max(...xs)) / 2;
+            const centerY = (top + bottom) / 2;
+            const distance = Math.hypot(centerX - aimX, centerY - aimY);
+            if (crossesLine === hitCrossesLine ? distance < hitDistance : crossesLine) {
+                hit = result;
+                hitCrossesLine = crossesLine;
+                hitDistance = distance;
+            }
+        }
+        return hit;
+    }
+
+    function isNewCameraHit(hit, results) {
         const now = performance.now();
         for (const [value, seenAt] of cameraSightings) {
             if (now - seenAt >= DUPLICATE_SUPPRESS_MS) cameraSightings.delete(value);
         }
 
-        let hit;
+        const isNew = !cameraSightings.has(hit.text);
         for (const result of results) {
-            if (!result || result.isValid === false || !result.text) continue;
-            if (cameraSightings.has(result.text)) {
+            if (result && result.isValid !== false && cameraSightings.has(result.text)) {
                 cameraSightings.set(result.text, now);
-            } else {
-                hit ??= result;
             }
         }
-        if (hit) cameraSightings.set(hit.text, now);
-        return hit;
+        cameraSightings.set(hit.text, now);
+        return isNew;
+    }
+
+    function cameraCrop() {
+        const display = video.getBoundingClientRect();
+        const brackets = guide.getBoundingClientRect();
+        const { videoWidth, videoHeight } = video;
+        const scale = Math.max(display.width / videoWidth, display.height / videoHeight);
+        // Find the source pixels behind the brackets in the centered cover view.
+        const offsetX = (videoWidth * scale - display.width) / 2;
+        const offsetY = (videoHeight * scale - display.height) / 2;
+        const x = Math.max(0, (brackets.left - display.left + offsetX) / scale);
+        const y = Math.max(0, (brackets.top - display.top + offsetY) / scale);
+        const right = Math.min(videoWidth, (brackets.right - display.left + offsetX) / scale);
+        const bottom = Math.min(videoHeight, (brackets.bottom - display.top + offsetY) / scale);
+        return { x, y, width: right - x, height: bottom - y };
     }
 
     async function scanFrame(session) {
@@ -672,27 +707,46 @@
             return;
         }
 
+        const crop = cameraCrop();
+        if (!(crop.width > 0 && crop.height > 0)) {
+            scheduleNextFrame(session);
+            return;
+        }
+
         isDecodingFrame = true;
         try {
-            const scale = Math.min(1, MAX_SCAN_DIMENSION / Math.max(video.videoWidth, video.videoHeight));
-            const width = Math.max(1, Math.round(video.videoWidth * scale));
-            const height = Math.max(1, Math.round(video.videoHeight * scale));
+            const scale = Math.min(1, MAX_SCAN_DIMENSION / Math.max(crop.width, crop.height));
+            const width = Math.max(1, Math.round(crop.width * scale));
+            const height = Math.max(1, Math.round(crop.height * scale));
             if (scanCanvas.width !== width || scanCanvas.height !== height) {
                 scanCanvas.width = width;
                 scanCanvas.height = height;
             }
-            scanCtx.drawImage(video, 0, 0, width, height);
+            // Snapshot the video once so the frozen view and decoder use the same frame.
+            if (captureImage.width !== video.videoWidth || captureImage.height !== video.videoHeight) {
+                captureImage.width = video.videoWidth;
+                captureImage.height = video.videoHeight;
+            }
+            captureImage.getContext('2d').drawImage(video, 0, 0);
+            scanCtx.drawImage(captureImage, crop.x, crop.y, crop.width, crop.height, 0, 0, width, height);
             const imageData = scanCtx.getImageData(0, 0, width, height);
 
             const api = await loadZXing();
-            const results = await api.readBarcodes(imageData, READ_OPTIONS);
+            const results = await api.readBarcodes(imageData, CAMERA_READ_OPTIONS);
 
             if (session !== cameraSession || !isModeActive) return;
 
-            if (!pendingUpload && Array.isArray(results)) {
-                const hit = findNewCameraHit(results);
-                if (hit) {
-                    showDetection(hit, scanCanvas, cameraSelect.value);
+            if (!pendingUpload) {
+                // The center of the cover view is also the center of the source frame.
+                const aimX = (captureImage.width / 2 - crop.x) * width / crop.width;
+                const aimY = (captureImage.height / 2 - crop.y) * height / crop.height;
+                const hit = selectHit(results, aimX, aimY);
+                if (hit && isNewCameraHit(hit, results)) {
+                    const points = positionPoints(hit).map(({ x, y }) => ({
+                        x: crop.x + x * crop.width / width,
+                        y: crop.y + y * crop.height / height
+                    }));
+                    showDetection(hit, captureImage, cameraSelect.value, points);
                     return;
                 }
             }
@@ -771,7 +825,7 @@
             image = await rasterizeImageFile(file);
             if (pendingUpload !== upload) return;
             const imageData = image.getContext('2d').getImageData(0, 0, image.width, image.height);
-            results = await api.readBarcodes(imageData, READ_OPTIONS);
+            results = await api.readBarcodes(imageData, UPLOAD_READ_OPTIONS);
         } catch {
             if (pendingUpload !== upload) return;
             pendingUpload = null;
@@ -862,10 +916,12 @@
     });
 
     torchBtn.addEventListener('click', async () => {
-        if (!videoTrack) return;
+        const track = videoTrack;
+        if (!track) return;
         const next = !torchOn;
         try {
-            await videoTrack.applyConstraints({ advanced: [{ torch: next }] });
+            await track.applyConstraints({ advanced: [{ torch: next }] });
+            if (track !== videoTrack) return;
             torchOn = next;
             torchBtn.setAttribute('aria-pressed', String(torchOn));
         } catch {

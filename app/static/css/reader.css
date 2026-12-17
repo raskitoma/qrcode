@@ -12,19 +12,17 @@
     width: 100%;
 }
 
-/* Viewfinder video and states */
-#reader-viewfinder {
-    box-sizing: content-box;
-    width: auto;
-    aspect-ratio: var(--reader-camera-ratio, 4 / 3);
+#panel-lector .reader-subtitle {
+    margin-bottom: 16px;
 }
 
+/* Viewfinder video and states */
 #reader-video {
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
-    object-fit: contain;
+    object-fit: cover;
     display: block;
     opacity: 0;
     transition: opacity 0.25s ease;
@@ -40,6 +38,10 @@
 
 #reader-capture-image {
     object-fit: contain;
+}
+
+#reader-capture.is-camera #reader-capture-image {
+    object-fit: cover;
 }
 
 #reader-capture-outline {
@@ -300,6 +302,7 @@
     }
 
     #reader-viewfinder {
+        width: auto;
         margin-inline: -15px;
         border-radius: 16px;
     }
