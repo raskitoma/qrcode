@@ -5,15 +5,14 @@
     i18n.register({
         en: {
             reader_subtitle: 'Point the camera at a code or upload an image.',
-            reader_camera_label: 'Camera',
-            reader_cam_rear: 'Rear camera',
-            reader_cam_front: 'Front camera',
+            reader_switch_camera: 'Switch camera',
             reader_torch: 'Flashlight',
             reader_or: 'or',
             reader_upload: 'Upload image with code…',
             reader_detected: 'Code detected',
             reader_value_label: 'Scanned value',
             reader_copy: 'Copy',
+            reader_copy_value: 'Copy scanned value',
             reader_copied: 'Copied',
             reader_copy_failed: 'Copy failed',
             reader_open: 'Open',
@@ -42,15 +41,14 @@
         },
         es: {
             reader_subtitle: 'Apunta la cámara a un código o sube una imagen.',
-            reader_camera_label: 'Cámara',
-            reader_cam_rear: 'Cámara trasera',
-            reader_cam_front: 'Cámara frontal',
+            reader_switch_camera: 'Cambiar cámara',
             reader_torch: 'Linterna',
             reader_or: 'o',
             reader_upload: 'Subir imagen con código…',
             reader_detected: 'Código detectado',
             reader_value_label: 'Valor escaneado',
             reader_copy: 'Copiar',
+            reader_copy_value: 'Copiar valor escaneado',
             reader_copied: 'Copiado',
             reader_copy_failed: 'No se pudo copiar',
             reader_open: 'Abrir',
@@ -122,8 +120,11 @@
     const captureOutline = document.getElementById('reader-capture-outline');
     const capturePolygon = captureOutline.querySelector('polygon');
     const statusText = document.getElementById('reader-status-text');
-    const cameraSelect = document.getElementById('reader-camera');
+    const switchCameraBtn = document.getElementById('reader-switch-camera');
     const torchBtn = document.getElementById('reader-torch');
+    const readout = document.getElementById('reader-readout');
+    const lastValueEl = document.getElementById('reader-last-value');
+    const readoutCopyBtn = document.getElementById('reader-readout-copy');
     const messageEl = document.getElementById('reader-message');
     const dropZone = document.getElementById('reader-drop-zone');
     const fileInput = document.getElementById('reader-file');
@@ -147,6 +148,9 @@
     let isModeActive = false;
     let stream = null;
     let videoTrack = null;
+    let cameraFacing = 'environment';
+    let cameraId = '';
+    let cameraInputs = [];
     let torchOn = false;
     let scanTimer = null;
     let isDecodingFrame = false;
@@ -154,6 +158,7 @@
     let pendingUpload = null;
     let detectedValue = null;
     let detectionTimer = null;
+    let cameraHoldStartedAt = null;
     const cameraSightings = new Map();
     let audioContext = null;
 
@@ -167,6 +172,7 @@
 
     let copyTimer = null;
     let copyState = null;
+    let readoutCopyTimer = null;
     let lastLiveMessage = '';
 
     async function unlockAudio() {
@@ -316,6 +322,14 @@
     function clearCapture() {
         clearTimeout(detectionTimer);
         detectionTimer = null;
+        if (cameraHoldStartedAt !== null) {
+            // Time spent showing the capture does not count as time away from a code.
+            const holdDuration = performance.now() - cameraHoldStartedAt;
+            for (const [value, seenAt] of cameraSightings) {
+                cameraSightings.set(value, seenAt + holdDuration);
+            }
+            cameraHoldStartedAt = null;
+        }
         detectedValue = null;
         capture.hidden = true;
         captureImage.width = captureImage.height = 0;
@@ -350,18 +364,17 @@
         capture.hidden = false;
         setStatus('reader_status_detected', 'detected');
         setMessage(null);
+        lastValueEl.textContent = hit.text;
+        readout.hidden = false;
+        clearTimeout(readoutCopyTimer);
+        readoutCopyBtn.removeAttribute('data-copied');
         recordDetection(hit.text, hit.format, source);
         window.readerBeep();
 
-        const holdStartedAt = performance.now();
+        cameraHoldStartedAt = fromCamera ? performance.now() : null;
         detectionTimer = setTimeout(() => {
             clearCapture();
-            if (source !== 'upload') {
-                // Time spent showing the capture does not count as time away from a code.
-                const holdDuration = performance.now() - holdStartedAt;
-                for (const [value, seenAt] of cameraSightings) {
-                    cameraSightings.set(value, seenAt + holdDuration);
-                }
+            if (fromCamera) {
                 if (videoTrack?.readyState === 'live') {
                     setStatus('reader_status_scanning', 'scanning');
                     scheduleNextFrame(cameraSession);
@@ -515,6 +528,7 @@
     function resetTorchUI() {
         torchOn = false;
         torchBtn.hidden = true;
+        torchBtn.disabled = false;
         torchBtn.setAttribute('aria-pressed', 'false');
     }
 
@@ -538,22 +552,42 @@
         video.pause();
         video.srcObject = null;
         viewfinder.classList.remove('is-active');
+        switchCameraBtn.hidden = true;
         resetTorchUI();
         if (detectedValue === null) setStatus('reader_status_idle', 'idle');
     }
 
-    async function requestCameraStream(facingMode) {
+    async function requestCameraStream(deviceId, facingMode) {
+        const camera = deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: facingMode } };
         try {
-            return await navigator.mediaDevices.getUserMedia({
-                video: { facingMode: { ideal: facingMode }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+            const mediaStream = await navigator.mediaDevices.getUserMedia({
+                video: { ...camera, width: { ideal: 1920 }, height: { ideal: 1080 } },
                 audio: false
             });
+            return { mediaStream, deviceId };
         } catch (err) {
-            if (err && (err.name === 'OverconstrainedError' || err.name === 'ConstraintNotSatisfiedError')) {
-                return navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+            const overconstrained = err?.name === 'OverconstrainedError' || err?.name === 'ConstraintNotSatisfiedError';
+            if (deviceId && (overconstrained || err?.name === 'NotFoundError' || err?.name === 'DevicesNotFoundError')) {
+                return requestCameraStream('', facingMode);
+            }
+            if (overconstrained) {
+                const mediaStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+                return { mediaStream, deviceId: '' };
             }
             throw err;
         }
+    }
+
+    async function updateCameraInputs(session) {
+        let devices = [];
+        try {
+            devices = await navigator.mediaDevices.enumerateDevices();
+        } catch {
+            // Camera enumeration may be unavailable even with a working video stream.
+        }
+        if (session !== cameraSession) return;
+        cameraInputs = devices.filter(device => device.kind === 'videoinput');
+        switchCameraBtn.hidden = cameraInputs.length < 2;
     }
 
     async function startCamera() {
@@ -571,9 +605,9 @@
 
         setStatus('reader_status_loading', 'loading');
 
-        let mediaStream;
+        let requested;
         try {
-            mediaStream = await requestCameraStream(cameraSelect.value);
+            requested = await requestCameraStream(cameraId, cameraFacing);
         } catch (err) {
             if (session !== cameraSession) return;
             setStatus('reader_status_unavailable', 'error');
@@ -587,6 +621,7 @@
             return;
         }
 
+        const { mediaStream, deviceId } = requested;
         if (session !== cameraSession || !isModeActive || document.hidden) {
             for (const track of mediaStream.getTracks()) track.stop();
             return;
@@ -594,6 +629,11 @@
 
         stream = mediaStream;
         videoTrack = stream.getVideoTracks()[0] || null;
+        const settings = videoTrack?.getSettings?.();
+        cameraId = settings?.deviceId || deviceId;
+        if (settings?.facingMode === 'user' || settings?.facingMode === 'environment') {
+            cameraFacing = settings.facingMode;
+        }
         video.srcObject = stream;
 
         try {
@@ -605,6 +645,7 @@
         if (session !== cameraSession) return;
 
         viewfinder.classList.add('is-active');
+        updateCameraInputs(session);
 
         try {
             torchBtn.hidden = videoTrack?.getCapabilities?.()?.torch !== true;
@@ -746,7 +787,7 @@
                         x: crop.x + x * crop.width / width,
                         y: crop.y + y * crop.height / height
                     }));
-                    showDetection(hit, captureImage, cameraSelect.value, points);
+                    showDetection(hit, captureImage, cameraFacing, points);
                     return;
                 }
             }
@@ -866,20 +907,21 @@
         }
     }
 
-    function showCopyFeedback(ok) {
-        clearTimeout(copyTimer);
-        copyState = ok ? 'copied' : 'failed';
-        copyBtn.toggleAttribute('data-copied', ok);
-        const key = ok ? 'reader_copied' : 'reader_copy_failed';
-        let announcement = i18n.t(key);
-        copyLabel.textContent = announcement;
+    function announceCopy(announcement) {
         if (announcement === lastLiveMessage) announcement += '\u00A0';
         lastLiveMessage = announcement;
         copyStatus.textContent = '';
         requestAnimationFrame(() => {
             copyStatus.textContent = announcement;
         });
+    }
 
+    function showCopyFeedback(ok) {
+        clearTimeout(copyTimer);
+        copyState = ok ? 'copied' : 'failed';
+        copyBtn.toggleAttribute('data-copied', ok);
+        copyLabel.textContent = i18n.t(ok ? 'reader_copied' : 'reader_copy_failed');
+        announceCopy(copyLabel.textContent);
         copyTimer = setTimeout(() => {
             copyState = null;
             copyBtn.removeAttribute('data-copied');
@@ -888,19 +930,35 @@
         }, 2000);
     }
 
-    copyBtn.addEventListener('click', async () => {
-        const text = activeEntry?.value;
-        if (!text) return;
+    async function copyText(text) {
         try {
             if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
                 await navigator.clipboard.writeText(text);
-                showCopyFeedback(true);
-                return;
+                return true;
             }
-            showCopyFeedback(legacyCopy(text));
         } catch {
-            showCopyFeedback(legacyCopy(text));
+            // Fall back to the browser's legacy clipboard command.
         }
+        return legacyCopy(text);
+    }
+
+    copyBtn.addEventListener('click', async () => {
+        const text = activeEntry?.value;
+        if (text) showCopyFeedback(await copyText(text));
+    });
+
+    readoutCopyBtn.addEventListener('click', async () => {
+        const text = lastValueEl.textContent;
+        const ok = await copyText(text);
+        if (lastValueEl.textContent !== text) return;
+        announceCopy(i18n.t(ok ? 'reader_copied' : 'reader_copy_failed'));
+        clearTimeout(readoutCopyTimer);
+        readoutCopyBtn.toggleAttribute('data-copied', ok);
+        readoutCopyTimer = setTimeout(() => readoutCopyBtn.removeAttribute('data-copied'), 2000);
+    });
+
+    lastValueEl.addEventListener('click', () => {
+        if (window.getSelection()?.isCollapsed) readoutCopyBtn.click();
     });
 
     againBtn.addEventListener('click', () => {
@@ -909,23 +967,39 @@
         startCamera();
     });
 
-    cameraSelect.addEventListener('change', () => {
+    switchCameraBtn.addEventListener('click', () => {
+        if (switchCameraBtn.hidden) return;
         pendingUpload = null;
         cameraSightings.clear();
+        if (cameraInputs.every(device => device.deviceId)) {
+            const current = cameraInputs.findIndex(device => device.deviceId === cameraId);
+            cameraId = cameraInputs[(Math.max(0, current) + 1) % cameraInputs.length].deviceId;
+        } else {
+            cameraId = '';
+            cameraFacing = cameraFacing === 'environment' ? 'user' : 'environment';
+        }
         startCamera();
     });
 
     torchBtn.addEventListener('click', async () => {
         const track = videoTrack;
-        if (!track) return;
+        if (!track || torchBtn.disabled) return;
         const next = !torchOn;
+        torchBtn.disabled = true;
         try {
             await track.applyConstraints({ advanced: [{ torch: next }] });
             if (track !== videoTrack) return;
             torchOn = next;
             torchBtn.setAttribute('aria-pressed', String(torchOn));
+            if (detectedValue !== null) {
+                clearCapture();
+                setStatus('reader_status_scanning', 'scanning');
+                scheduleNextFrame(cameraSession);
+            }
         } catch {
             // Ignore torch toggle failures on devices that disallow it.
+        } finally {
+            if (track === videoTrack) torchBtn.disabled = false;
         }
     });
 

@@ -131,7 +131,7 @@ main { flex-direction: column; gap: 22px; }
 .viewfinder {
     position: relative; z-index: 2;
     width: 100%;
-    aspect-ratio: 2.4 / 1;
+    aspect-ratio: 1.55 / 1;
     border-radius: 20px;
     overflow: hidden;
     background: radial-gradient(circle at 50% 40%, #1c1f26 0%, #07080a 80%);
@@ -153,8 +153,6 @@ main { flex-direction: column; gap: 22px; }
     padding: 5px 12px; border-radius: 999px;
 }
 .vf-status .dot { width: 7px; height: 7px; border-radius: 50%; background: #34d399; box-shadow: 0 0 8px #34d399; }
-.scan-controls { position: relative; z-index: 2; display: flex; gap: 10px; margin-top: 14px; }
-.scan-controls .grow { flex: 1; }
 .divider { position: relative; z-index: 2; text-align: center; margin: 14px 0; color: var(--text-secondary); font-size: 0.8rem; }
 .divider::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid var(--border-color); }
 .divider span { position: relative; background: var(--bg-color); padding: 0 10px; border-radius: 6px; }

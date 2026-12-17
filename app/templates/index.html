@@ -14,8 +14,8 @@
     
     <!-- Custom Styles -->
     <link rel="stylesheet" href="/css/qr.css?v=1.3">
-    <link rel="stylesheet" href="/css/modes.css?v=3">
-    <link rel="stylesheet" href="/css/reader.css?v=5">
+    <link rel="stylesheet" href="/css/modes.css?v=4">
+    <link rel="stylesheet" href="/css/reader.css?v=6">
 </head>
 
 <body id="page-top">
@@ -226,16 +226,32 @@
                             <span class="dot" aria-hidden="true"></span>
                             <span id="reader-status-text">Camera off</span>
                         </div>
+                        <!-- Switch camera and flashlight icons from Lucide, ISC License.
+                        Copyright (c) 2026 Lucide Icons and Contributors
+
+                        Permission to use, copy, modify, and/or distribute this software for any
+                        purpose with or without fee is hereby granted, provided that the above
+                        copyright notice and this permission notice appear in all copies.
+
+                        THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+                        WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+                        MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+                        ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+                        WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+                        ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+                        OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
+                        <button type="button" id="reader-switch-camera" class="vf-button" aria-label="Switch camera" data-i18n="reader_switch_camera" data-i18n-attr="aria-label" hidden>
+                            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"></path><path d="M13 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5"></path><circle cx="12" cy="12" r="3"></circle><path d="m18 22-3-3 3-3"></path><path d="m6 2 3 3-3 3"></path></svg>
+                        </button>
+                        <button type="button" id="reader-torch" class="vf-button" aria-label="Flashlight" aria-pressed="false" data-i18n="reader_torch" data-i18n-attr="aria-label" hidden>
+                            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 13v1"></path><path d="M17 2a1 1 0 0 1 1 1v4a3 3 0 0 1-.6 1.8l-.6.8A4 4 0 0 0 16 12v8a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-8a4 4 0 0 0-.8-2.4l-.6-.8A3 3 0 0 1 6 7V3a1 1 0 0 1 1-1z"></path><path d="M6 6h12"></path></svg>
+                        </button>
                     </div>
-                    <div class="scan-controls">
-                        <div class="select-wrap grow">
-                            <select id="reader-camera" class="styled-select" aria-label="Camera" data-i18n="reader_camera_label" data-i18n-attr="aria-label">
-                                <option value="environment" data-i18n="reader_cam_rear">Rear camera</option>
-                                <option value="user" data-i18n="reader_cam_front">Front camera</option>
-                            </select>
-                        </div>
-                        <button type="button" id="reader-torch" class="btn icon-only" aria-label="Flashlight" aria-pressed="false" data-i18n="reader_torch" data-i18n-attr="aria-label" hidden>
-                            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2h6l-1 6h-4z"></path><path d="M10 8v3l-2 3v8h8v-8l-2-3V8"></path></svg>
+                    <div id="reader-readout" hidden>
+                        <div id="reader-last-value"></div>
+                        <button type="button" id="reader-readout-copy" class="btn icon-only" aria-label="Copy scanned value" data-i18n="reader_copy_value" data-i18n-attr="aria-label">
+                            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                            <svg class="readout-check" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"></path></svg>
                         </button>
                     </div>
                     <p id="reader-message" class="hint" role="status" hidden></p>
@@ -307,6 +323,6 @@
     <script src="/js/app.js?v=4"></script>
     <script src="/js/modes.js?v=1"></script>
     <script src="/js/barcode.js?v=1"></script>
-    <script src="/js/reader.js?v=5"></script>
+    <script src="/js/reader.js?v=6"></script>
 </body>
 </html>

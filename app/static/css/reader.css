@@ -17,6 +17,12 @@
 }
 
 /* Viewfinder video and states */
+#reader-viewfinder {
+    --vf-control-size: 44px;
+    --vf-control-inset: 12px;
+    --vf-control-gap: 8px;
+}
+
 #reader-video {
     position: absolute;
     inset: 0;
@@ -106,7 +112,7 @@
 }
 
 .vf-status {
-    max-width: calc(100% - 24px);
+    max-width: calc(100% - 2 * (var(--vf-control-inset) + var(--vf-control-size) + var(--vf-control-gap)));
     white-space: nowrap;
 }
 
@@ -134,20 +140,77 @@
     box-shadow: 0 0 8px #60a5fa;
 }
 
-/* Camera selector & torch */
-#panel-lector .scan-controls .grow {
-    min-width: 0;
+.vf-button {
+    position: absolute;
+    z-index: 1;
+    bottom: var(--vf-control-inset);
+    width: var(--vf-control-size);
+    height: var(--vf-control-size);
+    padding: 0;
+    display: grid;
+    place-items: center;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.55);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+    color: #fff;
+    cursor: pointer;
+}
+
+.vf-button svg {
+    width: 22px;
+    height: 22px;
+}
+
+.vf-button:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 2px;
+}
+
+#reader-switch-camera {
+    left: var(--vf-control-inset);
+}
+
+#reader-torch {
+    right: var(--vf-control-inset);
 }
 
 #reader-torch[aria-pressed="true"] {
-    background: var(--accent-color);
-    border-color: var(--accent-color);
-    color: #fff;
+    background: #fbbf24;
+    border-color: #fde68a;
+    color: #422006;
 }
 
-[data-theme="light"] #panel-lector .styled-select option {
-    background: #ffffff;
-    color: #0f172a;
+#reader-readout {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+#reader-last-value {
+    flex: 1;
+    min-width: 0;
+    padding-block: 5px;
+    color: var(--text-primary);
+    font: 600 1.25rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    -webkit-user-select: text;
+    user-select: text;
+}
+
+#reader-readout-copy .readout-check,
+#reader-readout-copy[data-copied] svg:first-child {
+    display: none;
+}
+
+#reader-readout-copy[data-copied] .readout-check {
+    display: block;
+    color: #10b981;
 }
 
 /* File input inside drop zone */
